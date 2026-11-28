@@ -33,10 +33,12 @@ And a list with all the sub-entities:
 ## Usage
 0. Start Fortress Mode
 1. Embark!
-2. Run the script with the command [i]ent_sym_gat[/i]
+2. Run the script in DFHack with the command:
+    ```text
+   ent_sym_gat
 3. Press ESC to exit from the DFHack window
 3.5. DO NOT TOUCH THE MOUSE OR CLICK ANYWHERE (it will require just few moments or less)
-4. Repeat the process with another civilization, preferably after choosing a different race using
+5. Repeat the process with another civilization, preferably after choosing a different race using
    ```text
    embark-anyone
 ## Feedback and Bug Reports
