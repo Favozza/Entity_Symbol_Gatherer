@@ -39,7 +39,6 @@ And a list with all the sub-entities:
 4. Repeat the process with another civilization, preferably after choosing a different race using
    ```text
    embark-anyone
-
 ## Feedback and Bug Reports
 Entity_Symbol_Gatherer is actively tested, but bugs may still exist.
 If you find an issue, have a suggestion, or want to provide constructive feedback, please open an issue in this repository.
