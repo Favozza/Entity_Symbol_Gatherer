@@ -1,5 +1,7 @@
 -- ent_sym_gat: gather all civilization and entity symbols of the loaded world to a civ_symbols_<worldname>.html file in the DF folder
--- Usage: Embark -> Smooth stone wall/floor -> Detail -> Specify image -> Existing image -> Click on DFHack -> ent_sym_gat
+-- Usage: embark, run `ent_sym_gat`, close the DFHack console and wait (don't touch mouse or keyboard).
+--        ent_sym_gat report   only write the report
+--        ent_sym_gat clean    restore the prepared floor tile by hand
 
 -- Glyph table: paste it at the END of this file (search for "PASTE GLYPH TABLE").
 local GLYPH_TEXT = ''
@@ -1713,7 +1715,285 @@ GLYPH_TEXT = [==[
 ]==]
 -- ===========================================================================
 
+-- ---------------------------------------------------------------------------
+-- Automatic symbol loading: prepare a tile, open "Existing image", close it again
+-- ---------------------------------------------------------------------------
+local gui = require('gui')
+local guidm = require('gui.dwarfmode')
+
+local function write_report()
+    local missing = dump()
+    if missing > 0 then
+        watch(loaded_signature())
+    end
+end
+
+-- global on purpose: DFHack keeps script globals between runs
+prepared = prepared or nil
+
+local function tile_at(pos)
+    local block = dfhack.maps.getTileBlock(pos)
+    if block then return block, pos.x % 16, pos.y % 16 end
+end
+
+local function restore()
+    if not prepared then return end
+    local block, x, y = tile_at(prepared.pos)
+    if block then
+        block.designation[x][y].smooth = 0
+        block.tiletype[x][y] = prepared.tiletype
+    end
+    prepared = nil
+    print(TAG .. ': tile restored.')
+end
+
+-- a visible, empty, dry natural floor
+local function usable(pos)
+    local block, x, y = tile_at(pos)
+    if not block then return false end
+    local d = block.designation[x][y]
+    if d.hidden or d.flow_size > 0 or block.occupancy[x][y].building ~= 0 then return false end
+    local attrs = df.tiletype.attrs[block.tiletype[x][y]]
+    if attrs.shape ~= df.tiletype_shape.FLOOR then return false end
+    local mat = df.tiletype_material[attrs.material]
+    return mat == 'STONE' or mat == 'SOIL' or mat:find('^GRASS') ~= nil
+end
+
+-- closest usable tile around the first citizen (same z-level)
+local function find_tile()
+    local unit = dfhack.units.getCitizens()[1]
+    if not unit then return end
+    local c = unit.pos
+    for r = 2, 30 do
+        for dx = -r, r do
+            for dy = -r, r do
+                if math.max(math.abs(dx), math.abs(dy)) == r then
+                    local pos = { x = c.x + dx, y = c.y + dy, z = c.z }
+                    if usable(pos) then return pos end
+                end
+            end
+        end
+    end
+end
+
+local LOG = dfhack.getDFPath() .. '/ent_sym_gat_log.txt'
+
+local function log(msg)
+    print(TAG .. ': ' .. msg)  -- background messages may not show in the console, so also keep a file
+    local f = io.open(LOG, 'a')
+    if f then f:write(msg, '\n') f:close() end
+end
+
+local function screen_rows()
+    local w, h = df.global.gps.dimx, df.global.gps.dimy
+    local rows = {}
+    for y = 0, h - 1 do
+        local row = {}
+        for x = 0, w - 1 do
+            local pen = dfhack.screen.readTile(x, y)
+            local ch = pen and pen.ch
+            if type(ch) == 'string' then ch = ch:byte() end
+            row[#row + 1] = (ch and ch >= 32 and ch < 256) and string.char(ch) or ' '
+        end
+        rows[y] = table.concat(row)
+    end
+    return rows
+end
+
+-- interface tile position of the middle of a label, or nil
+local function find_text(label)
+    local rows = screen_rows()
+    for y = 0, df.global.gps.dimy - 1 do
+        local first = rows[y]:lower():find(label:lower(), 1, true)
+        if first then return first - 1 + #label // 2, y end
+    end
+end
+
+-- left click at a pixel position
+local function click_pixel(px, py)
+    local gps = df.global.gps
+    gps.precise_mouse_x, gps.precise_mouse_y = px, py
+    gps.mouse_x, gps.mouse_y = px // gps.tile_pixel_x, py // gps.tile_pixel_y
+    df.global.enabler.mouse_lbut = 1
+    df.global.enabler.mouse_lbut_down = 1
+    gui.simulateInput(dfhack.gui.getCurViewscreen(true), { _MOUSE_L = true, _MOUSE_L_DOWN = true })
+    df.global.enabler.mouse_lbut = 0
+    df.global.enabler.mouse_lbut_down = 0
+end
+
+local function click_tile(pos)
+    local screen = guidm.Viewport.get():tileToScreen(pos)
+    local gps = df.global.gps
+    local px, py
+    if dfhack.screen.inGraphicsMode() then
+        local size = gps.viewport_zoom_factor / 4  -- pixels per map tile
+        px, py = math.floor((screen.x + 0.5) * size), math.floor((screen.y + 0.5) * size)
+    else  -- ASCII mode: a map tile is one text cell
+        px = screen.x * gps.tile_pixel_x + gps.tile_pixel_x // 2
+        py = screen.y * gps.tile_pixel_y + gps.tile_pixel_y // 2
+    end
+    gps.precise_mouse_x, gps.precise_mouse_y = px, py
+    gps.mouse_x, gps.mouse_y = px // gps.tile_pixel_x, py // gps.tile_pixel_y
+    -- make sure the game sees the mouse on the right map tile
+    local seen = dfhack.gui.getMousePos(true)
+    if not seen or seen.x ~= pos.x or seen.y ~= pos.y or seen.z ~= pos.z then
+        error(('mouse points at %s,%s,%s instead of %d,%d,%d'):format(
+            tostring(seen and seen.x), tostring(seen and seen.y), tostring(seen and seen.z), pos.x, pos.y, pos.z))
+    end
+    click_pixel(px, py)
+end
+
+local function click_text(label)
+    local x, y = find_text(label)
+    if not x then return false end
+    local gps = df.global.gps
+    click_pixel(x * gps.tile_pixel_x + gps.tile_pixel_x // 2, y * gps.tile_pixel_y + gps.tile_pixel_y // 2)
+    return true
+end
+
+local function chunks() return #df.global.world.art_image_chunks.all end
+
+local function done(mine)
+    if prepared == mine then restore() end
+    log(('%d symbol chunks loaded, writing the report'):format(chunks()))
+    write_report()
+    log('done')
+end
+
+-- names of the game windows that are currently open
+local function open_windows()
+    local list = {}
+    for name, window in pairs(df.global.game.main_interface) do
+        local ok, open = pcall(function() return window.open end)
+        if ok and open == true then list[#list + 1] = name end
+    end
+    table.sort(list)
+    return list
+end
+
+local function right_click()
+    df.global.enabler.mouse_rbut = 1
+    df.global.enabler.mouse_rbut_down = 1
+    gui.simulateInput(dfhack.gui.getCurViewscreen(true), { _MOUSE_R = true, _MOUSE_R_DOWN = true })
+    df.global.enabler.mouse_rbut = 0
+    df.global.enabler.mouse_rbut_down = 0
+end
+
+-- close the windows opened by this script: right-click, then Esc, one at a time; whatever is still
+-- open after that is switched off directly. `before` holds the windows that were open at the start.
+local function finish(mine, before, tries)
+    tries = tries or 0
+    dfhack.timeout(15, 'frames', function()
+        if prepared ~= mine then return end
+        local mineopen = {}
+        for _, name in ipairs(open_windows()) do
+            if not before[name] then mineopen[#mineopen + 1] = name end
+        end
+        log(('open windows after %d close attempts: %s'):format(tries,
+            #mineopen > 0 and table.concat(mineopen, ', ') or 'none'))
+        if #mineopen == 0 then return done(mine) end
+        if tries >= 8 then
+            for _, name in ipairs(mineopen) do
+                df.global.game.main_interface[name].open = false
+                log('switched off directly: ' .. name)
+            end
+            return done(mine)
+        end
+        if tries < 4 then
+            right_click()
+        else
+            gui.simulateInput(dfhack.gui.getCurViewscreen(true), 'LEAVESCREEN')
+        end
+        finish(mine, before, tries + 1)
+    end)
+end
+
+local function fail(mine, what)
+    log('FAILED: ' .. what .. '. Text on screen:')
+    local rows = screen_rows()
+    for y = 0, df.global.gps.dimy - 1 do
+        if rows[y]:find('%a') then log((rows[y]:gsub('%s+', ' '))) end
+    end
+    if prepared == mine then restore() end
+end
+
+-- run `try` every few frames until it returns true, then go on
+local function step(mine, what, try, after, tries)
+    dfhack.timeout(15, 'frames', function()
+        if prepared ~= mine then return end
+        local ok, done = pcall(try)
+        if not ok then return fail(mine, what .. ': ' .. tostring(done)) end
+        if done then
+            log(what .. ': ok')
+            return after()
+        end
+        tries = (tries or 0) + 1
+        if tries > 40 then return fail(mine, what) end
+        step(mine, what, try, after, tries)
+    end)
+end
+
+local function automate(mine)
+    local before = {}
+    for _, name in ipairs(open_windows()) do before[name] = true end
+    local function on_map()  -- false while the DFHack console is still open
+        return df.viewscreen_dwarfmodest:is_instance(dfhack.gui.getCurViewscreen(true))
+    end
+    local function wait_console()
+        dfhack.timeout(15, 'frames', function()
+            if prepared ~= mine then return end
+            if not on_map() then return wait_console() end
+            dfhack.gui.revealInDwarfmodeMap(mine.pos, true)
+            step(mine, 'click tile', function()
+                if find_text('Specify image') then return true end
+                click_tile(mine.pos)
+                return false
+            end, function()
+                step(mine, 'click Specify image', function() return click_text('Specify image') end, function()
+                    step(mine, 'click Existing image', function() return click_text('Existing image') end, function()
+                        dfhack.timeout(30, 'frames', function()
+                            if prepared ~= mine then return end
+                            if chunks() > 0 then return finish(mine, before) end
+                            step(mine, 'click DFHack', function() return click_text('DFHack') end, function()
+                                finish(mine, before)
+                            end)
+                        end)
+                    end)
+                end)
+            end)
+        end)
+    end
+    wait_console()
+end
+
+-- returns false when there is nothing to automate (the report is then written right away)
+local function load_symbols()
+    if not dfhack.isMapLoaded() or not dfhack.world.isFortressMode() then return false end
+    local pos = find_tile()
+    if not pos then
+        print(TAG .. ': no free natural floor found near your dwarves.')
+        return false
+    end
+
+    df.global.pause_state = true  -- so no dwarf starts the engraving job
+
+    local block, x, y = tile_at(pos)
+    prepared = { pos = pos, tiletype = block.tiletype[x][y] }
+    block.tiletype[x][y] = df.tiletype.StoneFloorSmooth
+    block.designation[x][y].smooth = 2  -- 2 = engrave
+    block.flags.designated = true
+    io.open(LOG, 'w'):close()
+    automate(prepared)
+    print(TAG .. ': now close this console and leave the mouse and keyboard alone.')
+    return true
+end
+
 local option = ((({...})[1] or ''):lower())
+if option == 'clean' then
+    if not prepared then print(TAG .. ': nothing to restore.') end
+    restore()
+    return
+end
 if option == 'sitetypes' then
     site_types_report()
     return
@@ -1724,9 +2004,11 @@ if option == 'sitekinds' then
 end
 
 glyph_debug = (option == 'glyphdebug')
-local missing = dump()
-if missing > 0 then
-    watch(loaded_signature())
+restore()  -- never leave two prepared tiles behind
+
+-- `ent_sym_gat report` (and `glyphdebug`) only write the report, without touching the game
+if option == 'report' or glyph_debug or not load_symbols() then
+    write_report()
 end
 
 -- END OF ent_sym_gat.lua
