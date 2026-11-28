@@ -31,20 +31,14 @@ And a list with all the sub-entities:
 2. Place the script file inside your `\dfhack-config\scripts\` folder.
 
 ## Usage
-1. Embark in your world, preferably in an adjacent mountain area (this contains exposed rocks walls/floor tiles).
-2. Smooth a wall or floor tile.
-3. Pause the game.
-4. Engrave the smoothed tile.
-5. Click on the engraved tile, navigate to **Specify Image** -> **Existing Image**, and click on **DFHack**.
-   *(Note: This step is necessary because the game doesn't load the symbols into memory until you open the Existing Image window.)*
-6. Run the script in the DFHack console:
-   ```text
-   ent_sym_gat
-7. Repeat the process with another civilization, preferably after choosing a different race using
+0. Start Fortress Mode
+1. Embark!
+2. Run the script with the command [i]ent_sym_gat[/i]
+3. ESC from the dfhack window
+3.5. DO NOT TOUCH THE MOUSE OR CLICK ANYWHERE (it will require just few moments or less)
+4. Repeat the process with another civilization, preferably after choosing a different race using
    ```text
    embark-anyone
-## Visual Guide
-![Guide GIF](https://raw.githubusercontent.com/Favozza/civ_sym_dump/refs/heads/main/Assets/guide.gif)
 
 ## Feedback and Bug Reports
 Entity_Symbol_Gatherer is actively tested, but bugs may still exist.
