@@ -321,6 +321,7 @@ h2 .count{font-size:.8rem;font-weight:400;color:var(--muted)}
 .mapscroll{overflow-x:auto}
 pre.map{margin:0;font:13.8px/1.15 var(--font);letter-spacing:2.3px;white-space:pre}
 pre.map i{font-style:normal}
+pre.map i.civ-match{background-color:darkgray}
 .maplegend,.civlegend{margin-top:.6rem;padding-top:.5rem;border-top:1px solid var(--line);font-size:.8rem}
 .maplegend{display:flex;flex-wrap:wrap;gap:.3rem 1.1rem}
 .maplegend b{margin-right:.3rem}
@@ -430,7 +431,30 @@ local JS = [[
     filter();
   };
   document.getElementById('expand').onclick=function(){civs.forEach(function(d){if(!d.classList.contains('hidden'))d.open=true;});};
-  document.getElementById('collapse').onclick=function(){civs.forEach(function(d){d.open=false;});};
+  document.getElementById('collapse').onclick=function(){civs.forEach(function(d){if(!d.classList.contains('hidden'))d.open=false;});};
+
+  // Highlight other site symbols on the map belonging to the same civilization
+  var pins=[].slice.call(document.querySelectorAll('pre.map i[data-civ]'));
+  function clearPins(){
+    for(var i=0;i<pins.length;i++){
+      if(pins[i].classList.contains('civ-match')) pins[i].classList.remove('civ-match');
+    }
+  }
+  pins.forEach(function(pin){
+    pin.addEventListener('mouseenter',function(){
+      var civ=pin.getAttribute('data-civ');
+      clearPins();
+      if(!civ) return;
+      for(var i=0;i<pins.length;i++){
+        if(pins[i]!==pin&&pins[i].getAttribute('data-civ')===civ){
+          pins[i].classList.add('civ-match');
+        }
+      }
+    });
+    pin.addEventListener('mouseleave',clearPins);
+  });
+  var mapEl=document.querySelector('pre.map');
+  if(mapEl) mapEl.addEventListener('mouseleave',clearPins);
 })();
 ]]
 
@@ -806,7 +830,9 @@ local function build_map_html(civ_info, occupier)
                 end
                 -- a native tooltip shows line breaks written as &#10;; sites on the same tile are separated by a blank line
                 local title = html_plain(table.concat(blocks, '\n\n')):gsub('\n', '&#10;')
-                out[#out + 1] = ('<i style="color:%s" title="%s">%s</i>'):format(
+                local civ_attr = owned and (' data-civ="' .. tostring(owned.civ) .. '"') or ''
+                out[#out + 1] = ('<i%s style="color:%s" title="%s">%s</i>'):format(
+                    civ_attr,
                     owned and civ_color[owned.civ] or marker_color, title,
                     owned and glyph_html(civ_shape[owned.civ]) or marker)
             elseif peak ~= nil then
@@ -1443,8 +1469,8 @@ GLYPH_TEXT = [==[
 090 Z	Sleep indicator
 091 [	Floor tile in workshops, Helm, Cap, Hood, Crown, Turban, Mail Shirt, Breastplate, Leather Armor, Dress, Robe, Tunic, Vest, Shirt, Cloak, Coat, Cape, Toga, Dress, Apron, Thong, Loincloth, Skirt, Trousers, Leggings, Greaves, Chausses, High Boots, Low Boots, Shoes, Sandals, Socks, Gauntlets, Mittens, Gloves, Shield, Buckler, SKIN_TANNED
 092 \	helves, branch
-093 ]	
-094 ^	Trap, Alabaster, Aluminum, Volcano
+093 ]	Trap, Alabaster, Aluminum, Volcano
+094 ^	
 095 _	catapultparts, ballistaparts
 096 `	
 097 a	
