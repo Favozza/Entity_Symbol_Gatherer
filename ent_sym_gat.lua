@@ -1773,12 +1773,14 @@ local function restore()
     print(TAG .. ': tile restored.')
 end
 
--- a visible, empty, dry natural floor
+-- a visible, empty, dry natural floor with no creature (standing or prone) or item on it
 local function usable(pos)
     local block, x, y = tile_at(pos)
     if not block then return false end
     local d = block.designation[x][y]
-    if d.hidden or d.flow_size > 0 or block.occupancy[x][y].building ~= 0 then return false end
+    local o = block.occupancy[x][y]
+    if d.hidden or d.flow_size > 0 or o.building ~= 0 then return false end
+    if o.unit or o.unit_grounded or o.item then return false end
     local attrs = df.tiletype.attrs[block.tiletype[x][y]]
     if attrs.shape ~= df.tiletype_shape.FLOOR then return false end
     local mat = df.tiletype_material[attrs.material]
