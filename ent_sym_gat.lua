@@ -1773,7 +1773,19 @@ local function restore()
     print(TAG .. ': tile restored.')
 end
 
--- a visible, empty, dry natural floor with no creature (standing or prone) or item on it
+-- true if a vermin or vermin colony is on the tile
+local function has_vermin(pos)
+    for _, list in ipairs{df.global.world.event.vermin, df.global.world.event.vermin_colonies} do
+        for _, v in ipairs(list) do
+            if v.pos.x == pos.x and v.pos.y == pos.y and v.pos.z == pos.z then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- a visible, empty, dry natural floor with no creature (standing or prone), vermin or item on it
 local function usable(pos)
     local block, x, y = tile_at(pos)
     if not block then return false end
@@ -1781,27 +1793,40 @@ local function usable(pos)
     local o = block.occupancy[x][y]
     if d.hidden or d.flow_size > 0 or o.building ~= 0 then return false end
     if o.unit or o.unit_grounded or o.item then return false end
+    if has_vermin(pos) then return false end
     local attrs = df.tiletype.attrs[block.tiletype[x][y]]
     if attrs.shape ~= df.tiletype_shape.FLOOR then return false end
     local mat = df.tiletype_material[attrs.material]
     return mat == 'STONE' or mat == 'SOIL' or mat:find('^GRASS') ~= nil
 end
 
--- closest usable tile around the first citizen (same z-level)
+tried_tiles = tried_tiles or {}  -- not local: remembered between launches
+
+-- a random usable tile near the first citizen that has not been tried yet
 local function find_tile()
     local unit = dfhack.units.getCitizens()[1]
     if not unit then return end
     local c = unit.pos
-    for r = 2, 30 do
-        for dx = -r, r do
-            for dy = -r, r do
-                if math.max(math.abs(dx), math.abs(dy)) == r then
-                    local pos = { x = c.x + dx, y = c.y + dy, z = c.z }
-                    if usable(pos) then return pos end
-                end
+
+    local all, fresh = {}, {}
+    for dx = -30, 30 do
+        for dy = -30, 30 do
+            local pos = { x = c.x + dx, y = c.y + dy, z = c.z }
+            if math.max(math.abs(dx), math.abs(dy)) >= 2 and usable(pos) then
+                local key = pos.x .. ',' .. pos.y .. ',' .. pos.z
+                all[#all + 1] = { pos = pos, key = key }
+                if not tried_tiles[key] then fresh[#fresh + 1] = all[#all] end
             end
         end
     end
+    if #all == 0 then return end
+
+    if #fresh == 0 then  -- every tile has been tried: start over
+        tried_tiles, fresh = {}, all
+    end
+    local pick = fresh[math.random(#fresh)]
+    tried_tiles[pick.key] = true
+    return pick.pos
 end
 
 local LOG = dfhack.getDFPath() .. '/ent_sym_gat_log.txt'
@@ -1994,6 +2019,13 @@ local function automate(mine)
     wait_console()
 end
 
+-- keep the game paused for as long as the prepared tile exists
+local function keep_paused(mine)
+    if prepared ~= mine then return end  -- tile restored: stop enforcing
+    dfhack.world.SetPauseState(true)
+    dfhack.timeout(1, 'frames', function() keep_paused(mine) end)
+end
+
 -- returns false when there is nothing to automate (the report is then written right away)
 local function load_symbols()
     if not dfhack.isMapLoaded() or not dfhack.world.isFortressMode() then return false end
@@ -2003,14 +2035,14 @@ local function load_symbols()
         return false
     end
 
-    df.global.pause_state = true  -- so no dwarf starts the engraving job
-
     local block, x, y = tile_at(pos)
     prepared = { pos = pos, tiletype = block.tiletype[x][y] }
     block.tiletype[x][y] = df.tiletype.StoneFloorSmooth
     block.designation[x][y].smooth = 2  -- 2 = engrave
     block.flags.designated = true
     io.open(LOG, 'w'):close()
+    keep_paused(prepared)  -- so no dwarf starts the engraving job
+    automate(prepared)
     automate(prepared)
     print(TAG .. ': now close this console and leave the mouse and keyboard alone.')
     return true
