@@ -446,7 +446,7 @@ local JS = [[
       clearPins();
       if(!civ) return;
       for(var i=0;i<pins.length;i++){
-        if(pins[i]!==pin&&pins[i].getAttribute('data-civ')===civ){
+        if(pins[i].getAttribute('data-civ')===civ){
           pins[i].classList.add('civ-match');
         }
       }
